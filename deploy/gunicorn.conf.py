@@ -16,6 +16,11 @@ workers = 3
 # Délai généreux pour le téléversement de médias volumineux (jusqu'à 1 Go).
 timeout = 120
 
+# Longueur maximale de la ligne de requête (défaut 4094) : la page Impression
+# porte ses réglages dans l'URL. 8190 = maximum Gunicorn, aligné sur la limite
+# par défaut de Nginx (large_client_header_buffers 8k).
+limit_request_line = 8190
+
 # Journalisation vers la sortie standard (récupérée par systemd/journald).
 accesslog = "-"
 errorlog = "-"

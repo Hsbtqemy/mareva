@@ -332,7 +332,26 @@
   var base = form.dataset.doc;
   var defilement = 0, minuteur;
 
-  function requete(){ return new URLSearchParams(new FormData(form)).toString(); }
+  // Requête COMPACTE (la ligne de requête est limitée à ~8 Ko par Nginx/Gunicorn) :
+  // chaque liste d'ids est jointe par « . » (non encodé dans l'URL) et l'on
+  // envoie la plus courte des deux formes, inclus (q=…) ou exclus (qx=…).
+  // Les participants ne sont envoyés que si « tous » est décoché.
+  function compacter(params, selecteur, inclus, exclus){
+    var oui = [], non = [];
+    form.querySelectorAll(selecteur).forEach(function(c){ (c.checked ? oui : non).push(c.value); });
+    if (non.length < oui.length) params.set(exclus, non.join('.'));
+    else params.set(inclus, oui.join('.'));
+  }
+  function requete(){
+    var params = new URLSearchParams();
+    new FormData(form).forEach(function(v, k){
+      if (k !== 'q' && k !== 'r' && k !== 'p') params.append(k, v);
+    });
+    compacter(params, '.sel-q', 'q', 'qx');
+    compacter(params, '.sel-r', 'r', 'rx');
+    if (!document.getElementById('p-tous').checked) compacter(params, '#liste-p input[name="p"]', 'p', 'px');
+    return params.toString();
+  }
 
   function actualiser(){
     clearTimeout(minuteur);

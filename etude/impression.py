@@ -107,10 +107,15 @@ class Options:
     ordre_indiv: str = "editeur"
     non_abordes: bool = False
     saut_participant: bool = True
-    # Sélections (None = valeur par défaut)
+    # Sélections (None = valeur par défaut). Chacune existe sous deux formes,
+    # pour garder l'URL courte : la liste des inclus OU celle des exclus (le
+    # configurateur envoie la plus courte des deux).
     questions: set | None = None      # questions affichées (défaut : actives)
+    questions_exclues: set | None = None
     reponses: set | None = None       # questions dont on montre les réponses (défaut : toutes)
-    participants: set | None = None   # copies individuelles (défaut : tous)
+    reponses_exclues: set | None = None
+    participants: set | None = None   # copies individuelles (défaut : tous les répondants)
+    participants_exclus: set | None = None
     # Filtre : critères cumulés (ET) sur les réponses, voir `filtrer_participants`.
     filtres: list = field(default_factory=list)
 
@@ -130,34 +135,48 @@ class Options:
             o.verbatims = max(0, min(int(get.get("verbatims", o.verbatims)), 10000))
         except (TypeError, ValueError):
             pass
-        # Liste absente de l'URL = valeur par défaut ; le configurateur envoie
-        # toujours une valeur vide (q=, r=, p=) pour qu'une sélection vide reste vide.
-        o.questions = _ids(get.getlist("q")) if "q" in get else None
-        o.reponses = _ids(get.getlist("r")) if "r" in get else None
-        if get.get("p_tous") == "1" or "p" not in get:
-            o.participants = None
-        else:
-            o.participants = _ids(get.getlist("p"))
+        # Listes d'ids : `q=1.2.3` (inclus) ou `qx=4.5` (exclus, parmi toutes les
+        # questions) ; de même r/rx et p/px (exclus parmi les répondants). Une
+        # liste absente = valeur par défaut ; `q=` (vide) = sélection vide.
+        o.questions, o.questions_exclues = _selection(get, "q", "qx")
+        o.reponses, o.reponses_exclues = _selection(get, "r", "rx")
+        if get.get("p_tous") != "1":
+            o.participants, o.participants_exclus = _selection(get, "p", "px")
         o.filtres = _lire_filtres(get.getlist("f"))
         return o
 
     def questions_affichees(self, questions):
+        if self.questions_exclues is not None:
+            return [q for q in questions if q.id not in self.questions_exclues]
         if self.questions is None:
             return [q for q in questions if _active(q)]
         return [q for q in questions if q.id in self.questions]
 
     def avec_reponses(self, q):
+        if self.reponses_exclues is not None:
+            return q.id not in self.reponses_exclues
         return self.reponses is None or q.id in self.reponses
 
 
 def _ids(valeurs):
+    """Ids entiers depuis des valeurs répétées et/ou jointes par « . » ou « , »."""
     ids = set()
     for v in valeurs:
-        try:
-            ids.add(int(v))
-        except (TypeError, ValueError):
-            pass
+        for morceau in v.replace(",", ".").split("."):
+            try:
+                ids.add(int(morceau))
+            except ValueError:
+                pass
     return ids
+
+
+def _selection(get, inclus, exclus):
+    """(ids inclus, ids exclus) ; au plus un des deux est renseigné, None sinon."""
+    if inclus in get:
+        return _ids(get.getlist(inclus)), None
+    if exclus in get:
+        return None, _ids(get.getlist(exclus))
+    return None, None
 
 
 MAX_FILTRES = 10
@@ -663,6 +682,8 @@ def _participants(opts, filtre=None):
     qs = _participants_repondants()
     if opts.participants is not None:
         qs = qs.filter(pk__in=opts.participants)
+    elif opts.participants_exclus is not None:
+        qs = qs.exclude(pk__in=opts.participants_exclus)
     if filtre is not None:
         qs = qs.filter(pk__in=filtre["ids"])
     return list(qs)
@@ -907,7 +928,10 @@ def impression(request):
         "opts": opts,
         "groupes": groupes,
         "participants": participants,
-        "participants_choisis": opts.participants or set(),
+        "participants_choisis": (
+            {p.pk for p in participants} - opts.participants_exclus
+            if opts.participants_exclus is not None else opts.participants or set()
+        ),
         "url_document": f"{url_doc}?{query}" if query else url_doc,
         "url_base_document": url_doc,
         "choix": {nom: valeurs for nom, valeurs in _CHOIX_VALIDES.items()},

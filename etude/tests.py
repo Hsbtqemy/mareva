@@ -905,3 +905,25 @@ class ImpressionTest(TestCase):
     def test_parcours_tous_les_groupes(self):
         html = self.doc(principal="aucun", individuelles="1", p=[self.p1.pk])
         self.assertIn("tous les groupes faits", html)
+
+    # --- URL compacte (ligne de requête limitée côté serveur) ---------------
+    def test_listes_compactes_inclus_et_exclus(self):
+        html = self.doc(q=f"{self.ech.pk}.{self.txt.pk}", r="")
+        self.assertIn("Pas clair", html)
+        self.assertNotIn("Item B", html)
+        # Exclusion : tout sauf le classement, y compris la question inactive.
+        html = self.doc(qx=str(self.dd.pk))
+        self.assertNotIn("Item B", html)
+        self.assertIn("obsolete", html)
+        # Réponses exclues : l'avis s'imprime vierge.
+        html = self.doc(principal="agrege", verbatims="0", rx=str(self.txt.pk))
+        self.assertNotIn("Très bien vu", html)
+        self.assertIn("Moyenne", html)
+
+    def test_participants_exclus(self):
+        html = self.doc(principal="aucun", individuelles="1", px=str(self.p1.pk))
+        self.assertNotIn("P-jeton-un", html)
+        self.assertIn("P-jeton-de", html)
+        r = self.client.get(reverse("editeur_impression"), {"c": "1", "px": str(self.p1.pk)})
+        self.assertContains(r, 'name="p" value="%d" checked' % self.p2.pk, html=False)
+        self.assertNotContains(r, 'name="p" value="%d" checked' % self.p1.pk, html=False)
