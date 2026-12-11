@@ -60,6 +60,10 @@ Types de question (`Question.TYPE_CHOICES`) : `echelle`, `choix`, `cartes`, `mat
 
 `csv_passages` : une ligne par passage, format large repivoté (matrice dépliée en une colonne par sous-question), colonnes profil recopiées sur chaque ligne du participant. `csv_participants` : une ligne par participant. Réutilisé par l'admin (action) et la page Résultats de l'éditeur.
 
+### Impression / PDF (impression.py)
+
+`/editeur/impression/` : configurateur (formulaire + aperçu en iframe) ; `/editeur/impression/document/` : document HTML autonome mis en forme pour l'impression, PDF via « Enregistrer au format PDF » du navigateur (aucune dépendance serveur). Tous les réglages sont dans l'URL (`Options.depuis(GET)`, marqueur `c=1` ; une liste `q`/`r`/`p` absente = valeur par défaut, d'où les sentinelles vides envoyées par le formulaire). Chaque question est rendue par `_imp_question.html` à partir d'une « vue » préparée selon le mode (`vue_vierge`, `vue_agregee`, `vue_individuelle`) : étendre un type = toucher ces trois fonctions + le gabarit. Comme l'export, seules les réponses des passages terminés comptent, et le code d'accès n'est jamais imprimé. **Filtre** : paramètres `f` répétés (un objet JSON par critère, cumulés en ET, voir `_critere` pour le format selon le type) ; restreint les agrégats et les copies aux participants retenus. Copies en ordre chronologique (`ordre_indiv=chrono`) : une section par passage, dans l'ordre du tirage, avec durées.
+
 ## Déploiement
 
 Fichiers prêts dans `deploy/` (`nginx.conf`, `gunicorn.conf.py`, `etude.service` systemd, `deployer.sh`, `.env.example`, checklist `deploy/README.md`). SQLite par défaut (migrer vers PostgreSQL en cas de forte charge concurrente). Nginx doit autoriser les gros uploads (`client_max_body_size`) et exposer un `location /media-protege/ { internal; }` pour le X-Accel-Redirect.

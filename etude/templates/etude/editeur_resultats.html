@@ -14,6 +14,7 @@
   <div class="actions">
     <a class="btn primaire" href="{% url 'editeur_export_passages' %}">⬇ Exporter les passages (CSV)</a>
     <a class="btn" href="{% url 'editeur_export_participants' %}">⬇ Exporter les participants (CSV)</a>
+    <a class="btn" href="{% url 'editeur_impression' %}?c=1&amp;principal=agrege&amp;titre=1&amp;consignes=1&amp;aide=1&amp;codes=1&amp;medias=encart&amp;saut_participant=1&amp;p_tous=1">🖨 Résultats imprimables (PDF)</a>
   </div>
   <p class="aide-champ">
     « Passages » : une ligne par (participant × groupe), réponses dépliées en colonnes

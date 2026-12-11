@@ -727,3 +727,181 @@ class EditeurSitePagesTest(TestCase):
         })
         Configuration.charger().refresh_from_db()
         self.assertEqual(Configuration.charger().nom_etude, "Mon étude")
+
+
+class ImpressionTest(TestCase):
+    """Édition imprimable : configurateur + document (vierge, agrégé, individuel)."""
+
+    def setUp(self):
+        self.staff = User.objects.create_user("chef", password="x", is_staff=True)
+        self.client.force_login(self.staff)
+        self.media = Media.objects.create(code="clip-1", titre="Extrait", fichier="videos/clip.mp4")
+        self.gp = _groupe("Profil", portee=Groupe.PROFIL, ordre=0)
+        self.age = _question(self.gp, "age", type=Question.CHOIX)
+        Choix.objects.create(question=self.age, valeur="jeune", libelle="18-25 ans")
+        Choix.objects.create(question=self.age, valeur="vieux", libelle="26 ans et plus")
+        self.g = _groupe("Bloc A", ordre=1, consigne="Regardez **bien**.")
+        self.ech = _question(self.g, "clarte", type=Question.ECHELLE, min_val=1, max_val=5,
+                             label_min="Pas clair", label_max="Très clair", media=self.media)
+        self.mat = _question(self.g, "mat", type=Question.MATRICE)
+        for v in ("oui", "non"):
+            Choix.objects.create(question=self.mat, valeur=v, libelle=v.capitalize())
+        self.sq1 = SousQuestion.objects.create(question=self.mat, code="mat_l1", libelle="Ligne 1")
+        self.sq2 = SousQuestion.objects.create(question=self.mat, code="mat_l2", libelle="Ligne 2")
+        self.dd = _question(self.g, "rang", type=Question.DRAGDROP)
+        for v in ("a", "b", "c"):
+            Choix.objects.create(question=self.dd, valeur=v, libelle=f"Item {v.upper()}")
+        self.txt = _question(self.g, "avis", type=Question.LONGTEXT)
+        self.vieille = _question(self.g, "obsolete", type=Question.TEXTE, active=False)
+
+        self.p1 = Participant.objects.create(jeton="jeton-un-0001", consentement=True)
+        self.p2 = Participant.objects.create(jeton="jeton-deux-002", consentement=True)
+        CodeAcces.objects.create(code="code-secret-xyz", participant=self.p1)
+        ReponseProfil.objects.create(participant=self.p1, question=self.age, valeur="jeune")
+        ReponseProfil.objects.create(participant=self.p2, question=self.age, valeur="jeune")
+        for p, ech, l1, rang, avis in ((self.p1, "3", "oui", "a|b|c", "Très bien vu"),
+                                       (self.p2, "5", "non", "b|a|c", "Un peu long")):
+            pas = Passage.objects.create(participant=p, groupe=self.g, fin=timezone.now())
+            Reponse.objects.create(passage=pas, question=self.ech, valeur=ech)
+            Reponse.objects.create(passage=pas, question=self.mat, sous_question=self.sq1, valeur=l1)
+            Reponse.objects.create(passage=pas, question=self.mat, sous_question=self.sq2, valeur="oui")
+            Reponse.objects.create(passage=pas, question=self.dd, valeur=rang)
+            Reponse.objects.create(passage=pas, question=self.txt, valeur=avis)
+        # Passage non terminé : ignoré.
+        p3 = Participant.objects.create(jeton="jeton-trois-03")
+        pas = Passage.objects.create(participant=p3, groupe=self.g)
+        Reponse.objects.create(passage=pas, question=self.txt, valeur="Brouillon caché")
+
+    def doc(self, **params):
+        params.setdefault("c", "1")
+        r = self.client.get(reverse("editeur_impression_document"), params)
+        self.assertEqual(r.status_code, 200)
+        return r.content.decode()
+
+    def test_reserve_au_staff(self):
+        anon = self.client.__class__()
+        for nom in ("editeur_impression", "editeur_impression_document"):
+            self.assertIn("/admin/login", anon.get(reverse(nom))["Location"])
+
+    def test_configurateur(self):
+        r = self.client.get(reverse("editeur_impression"))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'name="q" value="%d" checked' % self.ech.pk, html=False)
+        self.assertNotContains(r, 'name="q" value="%d" checked' % self.vieille.pk, html=False)
+        self.assertContains(r, "code-secret-xyz")  # repère pour le staff, dans le configurateur seulement
+        d = self.client.get(reverse("editeur_impression_document"))
+        self.assertEqual(d["X-Frame-Options"], "SAMEORIGIN")
+
+    def test_vierge_par_defaut(self):
+        html = self.client.get(reverse("editeur_impression_document")).content.decode()
+        for texte in ("clarte", "Pas clair", "Ligne 2", "Item B", "18-25 ans", "<strong>bien</strong>"):
+            self.assertIn(texte, html)
+        self.assertNotIn("obsolete", html)          # question inactive exclue par défaut
+        self.assertIn("clip-1", html)               # encart média
+        self.assertNotIn("n = ", html)              # pas de résultats
+        self.assertNotIn("Très bien vu", html)
+
+    def test_selection_et_medias(self):
+        html = self.doc(q=[self.ech.pk], r=[], medias="aucun")
+        self.assertIn("Pas clair", html)
+        self.assertNotIn("Item B", html)
+        self.assertNotIn("clip-1", html)
+        html = self.doc(q="", r="")
+        self.assertIn("Aucune question sélectionnée", html)
+
+    def test_agrege(self):
+        html = self.doc(principal="agrege", verbatims="0")
+        self.assertIn("n = 2", html)
+        self.assertIn("Moyenne <strong>4,00</strong>", html)       # (3 + 5) / 2
+        self.assertIn("Très bien vu", html)
+        self.assertNotIn("Brouillon caché", html)                   # passage non terminé
+        self.assertIn("100 %", html)                                 # profil : 2/2 « 18-25 ans »
+        self.assertIn("<strong>1,50</strong>", html)                 # rang moyen de A et B
+
+    def test_agrege_limite_verbatims_et_reponses_masquees(self):
+        html = self.doc(principal="agrege", verbatims="1")
+        self.assertIn("1 autre réponse non affichée", html)
+        html = self.doc(principal="agrege", r=[self.ech.pk])
+        self.assertNotIn("Très bien vu", html)                       # avis imprimé vierge
+        self.assertIn("Moyenne", html)
+
+    def test_individuelles(self):
+        html = self.doc(principal="aucun", individuelles="1", p_tous="1")
+        self.assertIn("P-jeton-un", html)
+        self.assertIn("P-jeton-de", html)
+        self.assertNotIn("P-jeton-tr", html)                         # rien de terminé
+        self.assertNotIn("code-secret-xyz", html)                    # jamais imprimé
+        self.assertIn("Très bien vu", html)
+        self.assertIn("18-25 ans", html)                             # libellé, pas la valeur
+        html = self.doc(principal="aucun", individuelles="1", p=[self.p2.pk])
+        self.assertNotIn("P-jeton-un", html)
+        self.assertIn("Un peu long", html)
+
+    def test_individuelles_formulaire(self):
+        html = self.doc(principal="aucun", individuelles="1", style_indiv="formulaire", q=[self.ech.pk],
+                        p=[self.p1.pk])
+        self.assertIn('class="grad coche">3<', html)
+
+    def test_regroupement_par_type(self):
+        html = self.doc(regroupement="type")
+        self.assertIn("Classement par glisser-déposer", html)
+        self.assertIn("Échelle numérique", html)
+
+    # --- Filtre par réponse ---------------------------------------------------
+    def _f(self, **critere):
+        return json.dumps(critere)
+
+    def test_filtre_par_type(self):
+        cas = [
+            (self._f(q=self.mat.pk, sq=self.sq1.pk, v=["oui"]), "P-jeton-un"),   # matrice
+            (self._f(q=self.ech.pk, min=4, max=5), "P-jeton-de"),               # échelle
+            (self._f(q=self.dd.pk, item="a", rang=1), "P-jeton-un"),            # classement
+            (self._f(q=self.txt.pk, texte="LONG"), "P-jeton-de"),               # texte (casse ignorée)
+        ]
+        for f, attendu in cas:
+            html = self.doc(principal="aucun", individuelles="1", f=f)
+            self.assertIn(attendu, html, f)
+            autre = "P-jeton-de" if attendu == "P-jeton-un" else "P-jeton-un"
+            self.assertNotIn(autre, html, f)
+            self.assertIn("1</strong> participant retenu sur 2", html)
+
+    def test_filtre_cumule_et_agrege(self):
+        html = self.doc(principal="agrege", verbatims="0",
+                        f=[self._f(q=self.age.pk, v=["jeune"]), self._f(q=self.txt.pk, texte="long")])
+        self.assertIn("tous les critères à la fois", html)
+        self.assertIn("Un peu long", html)
+        self.assertNotIn("Très bien vu", html)                     # p1 exclu des agrégats
+        self.assertIn("Moyenne <strong>5,00</strong>", html)       # seule l'échelle de p2
+
+    def test_filtre_invalide_ignore(self):
+        html = self.doc(principal="aucun", individuelles="1",
+                        f=[self._f(q=99999, v=["x"]), "pas du json", self._f(q=self.age.pk, v=["inconnue"])])
+        self.assertNotIn("Filtre appliqué", html)
+        self.assertIn("P-jeton-un", html)
+        self.assertIn("P-jeton-de", html)
+
+    def test_configurateur_restaure_les_criteres(self):
+        f = self._f(q=self.ech.pk, min=4, max=5)
+        r = self.client.get(reverse("editeur_impression"), {"c": "1", "f": f})
+        self.assertContains(r, 'id="filtres-init"')
+        self.assertContains(r, "correspond au filtre")
+
+    # --- Parcours chronologique ----------------------------------------------
+    def test_parcours_chronologique(self):
+        g2 = _groupe("Bloc B", ordre=2)
+        _question(g2, "b1")
+        Passage.objects.create(participant=self.p1, groupe=g2)        # commencé, pas fini
+        html = self.doc(principal="aucun", individuelles="1", ordre_indiv="chrono", p=[self.p1.pk])
+        self.assertIn("Étape 1 — Bloc A", html)
+        self.assertIn("Étape 2 — Bloc B", html)
+        self.assertIn("aucune réponse enregistrée", html)
+        self.assertIn("dernier groupe commencé mais non terminé", html)
+        self.assertLess(html.index("Profil"), html.index("Étape 1"))
+        # Bloc B est désormais tirable : p2, qui n'a fait que Bloc A, s'est arrêté avant la fin.
+        html = self.doc(principal="aucun", individuelles="1", p=[self.p2.pk])
+        self.assertIn("arrêt après 1 groupe", html)
+        self.assertIn("Parcours", html)
+
+    def test_parcours_tous_les_groupes(self):
+        html = self.doc(principal="aucun", individuelles="1", p=[self.p1.pk])
+        self.assertIn("tous les groupes faits", html)

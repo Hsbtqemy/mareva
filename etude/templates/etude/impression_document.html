@@ -1,0 +1,242 @@
+{% load md_extras %}<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>{{ nom_fichier }}</title>
+  <style>
+    @page{size:A4 {{ opts.orientation }};margin:16mm 15mm 18mm;
+      @bottom-right{content:counter(page) " / " counter(pages);font:8pt system-ui,sans-serif;color:#777}}
+    :root{--texte:#1c2127;--doux:#5b6675;--bord:#cfd6dd;--accent:#3a7d99;--fond-doux:#f1f4f6;
+      --taille:{% if opts.taille == "compacte" %}9.5pt{% else %}10.5pt{% endif %}}
+    *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    html{background:#fff;font-size:var(--taille)}
+    body{margin:0;color:var(--texte);font:1rem/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+    h1,h2,h3,h4{line-height:1.25;break-after:avoid}
+    code{font-family:ui-monospace,Consolas,monospace;font-size:.85em;background:var(--fond-doux);padding:0 .3em;border-radius:3px}
+    .doux{color:var(--doux)}
+    .nouvelle-page{break-before:page}
+
+    /* Aperçu à l'écran : on simule la feuille et on matérialise les sauts de page. */
+    @media screen{
+      html{background:#e4e8ec}
+      body{max-width:{% if opts.orientation == "landscape" %}297mm{% else %}210mm{% endif %};
+        margin:16px auto;background:#fff;padding:16mm 15mm;box-shadow:0 1px 6px rgba(0,0,0,.18)}
+      .nouvelle-page{margin-top:14mm;padding-top:12mm;border-top:2px dashed #b9c2cb;position:relative}
+      .nouvelle-page::before{content:"saut de page";position:absolute;top:-.8em;right:0;background:#fff;
+        color:#8a949f;font-size:8pt;padding:0 .5em}
+    }
+
+    /* Page de titre */
+    .page-titre{min-height:{% if opts.orientation == "landscape" %}150mm{% else %}230mm{% endif %};display:flex;flex-direction:column;justify-content:center}
+    @media screen{.page-titre{min-height:0;padding:30mm 0 20mm}}
+    .page-titre .surtitre{text-transform:uppercase;letter-spacing:.08em;color:var(--accent);font-size:.85em;margin:0}
+    .page-titre h1{font-size:2.3em;margin:.2em 0 .3em}
+    .page-titre .sous-titre{font-size:1.3em;color:var(--doux);margin:0 0 2em}
+    .chiffres{display:flex;gap:2.5em;margin:1em 0 2em;padding:1em 0;border-top:1px solid var(--bord);border-bottom:1px solid var(--bord)}
+    .chiffres div{display:flex;flex-direction:column}
+    .chiffres strong{font-size:1.6em}
+    .chiffres span{color:var(--doux);font-size:.85em}
+
+    /* Sommaire */
+    .sommaire ol{padding-left:1.4em}
+    .sommaire li{margin:.2em 0}
+    .sommaire a{color:inherit;text-decoration:none}
+    .sommaire ol ol{font-size:.92em;color:var(--doux)}
+
+    /* Parties, sections, blocs */
+    .titre-partie{font-size:1.7em;margin:0 0 .6em;padding-bottom:.25em;border-bottom:2px solid var(--accent)}
+    .titre-section{font-size:1.3em;margin:1.4em 0 .5em;color:var(--accent)}
+    .titre-bloc{font-size:1.1em;margin:1.2em 0 .4em}
+    .etiquette{display:inline-block;font-size:.62em;font-weight:500;vertical-align:middle;color:var(--doux);
+      border:1px solid var(--bord);border-radius:99px;padding:.05em .7em;margin-left:.4em}
+    .consigne{background:var(--fond-doux);border-left:3px solid var(--accent);padding:.5em .9em;margin:.4em 0 .9em;border-radius:0 4px 4px 0}
+    .consigne p{margin:.3em 0}
+    .ecran{display:flex;align-items:center;gap:.6em;margin:1em 0 .4em;color:var(--doux);font-size:.8em;text-transform:uppercase;letter-spacing:.06em}
+    .ecran::before,.ecran::after{content:"";flex:1;border-top:1px dotted var(--bord)}
+
+    /* Question */
+    .iq{margin:0 0 1.1em;padding:.2em 0 .1em;break-inside:avoid}
+    .iq-tete{display:flex;gap:.7rem;align-items:baseline}
+    .num{flex:0 0 auto;font-weight:700;color:var(--accent);min-width:2.2rem}
+    .iq-titre{flex:1}
+    .iq h4{font-size:1em;margin:0}
+    .requis{color:#b04a4a}
+    .meta{display:flex;flex-wrap:wrap;gap:.4em .8em;font-size:.8em;color:var(--doux);margin-top:.15em}
+    .meta .etiquette{font-size:.9em;margin:0}
+    .effectif{font-weight:600;color:var(--texte)}
+    .iq > :not(.iq-tete){margin-left:2.9rem}  /* rem : alignement identique quelle que soit la taille du texte */
+    .aide{color:var(--doux);font-style:italic;margin:.25em 0 .4em}
+    .vide{color:var(--doux);font-style:italic;margin:.3em 0}
+    .desc{display:block;font-size:.85em;color:var(--doux);font-weight:400}
+
+    .encart-media{display:flex;gap:.7em;align-items:center;border:1px dashed var(--bord);border-radius:6px;
+      padding:.45em .8em;margin:.45em 0 .6em;max-width:120mm;break-inside:avoid}
+    .em-ico{flex:0 0 auto;width:2em;height:2em;border-radius:50%;background:var(--fond-doux);color:var(--accent);
+      display:flex;align-items:center;justify-content:center;font-size:.9em}
+    .em-corps{display:flex;flex-direction:column;font-size:.88em}
+    .em-corps .doux{font-size:.9em}
+
+    /* Marqueurs de formulaire */
+    .options{list-style:none;padding:0;margin:.4em 0}
+    .options li{display:flex;gap:.6em;align-items:flex-start;margin:.25em 0}
+    .options li.coche{font-weight:600}
+    .case{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:1.05em;height:1.05em;
+      border:1.2px solid #6b7682;border-radius:2px;font-size:.85em;line-height:1;margin-top:.15em;color:var(--accent)}
+    .case.ronde{border-radius:50%}
+    .rang{flex:0 0 auto;width:1.8em;height:1.2em;border:1.2px solid #6b7682;border-radius:2px}
+    .echelle{display:flex;align-items:center;gap:.35em;flex-wrap:wrap;margin:.5em 0}
+    .grad{display:inline-flex;align-items:center;justify-content:center;min-width:1.9em;height:1.9em;padding:0 .3em;
+      border:1.2px solid #6b7682;border-radius:50%;font-size:.88em}
+    .grad.coche{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+    .borne{font-size:.82em;color:var(--doux);margin:0 .3em}
+    .zone-texte{border:1px solid var(--bord);border-radius:4px;margin:.4em 0;
+      background:repeating-linear-gradient(transparent 0 1.75em,#e3e7eb 1.75em calc(1.75em + 1px))}
+    .zone-texte.lignes-2{height:3.6em}
+    .zone-texte.lignes-5{height:9em}
+    .consigne-type{margin:.3em 0;font-size:.85em}
+
+    /* Réponses individuelles */
+    .reponse{margin:.3em 0;font-weight:600}
+    .reponse .doux{font-weight:400}
+    .reponse-texte{margin:.35em 0;padding:.4em .8em;border-left:3px solid var(--bord);background:var(--fond-doux);white-space:normal}
+    .classement{margin:.35em 0;padding-left:1.6em}
+
+    /* Tableaux (agrégés, matrices) */
+    .tab{border-collapse:collapse;margin:.45em 0;font-size:.9em}
+    .tab th,.tab td{padding:.25em .55em;border-bottom:1px solid #e3e7eb;text-align:left;vertical-align:middle}
+    .tab thead th{font-weight:600;font-size:.88em;color:var(--doux);border-bottom:1px solid var(--bord)}
+    .tab tbody th{font-weight:500}
+    .tab .nb{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+    .tab .centre{text-align:center}
+    .tab.matrice thead th:not(:first-child){text-align:center}
+    .tab.matrice .pct{display:block;font-size:.78em;color:var(--doux)}
+    .tab.barres{width:100%;max-width:150mm}
+    .tab.barres th{width:45%}
+    .col-barre{width:40%}
+    .barre{display:block;height:.75em;background:var(--fond-doux);border-radius:2px;overflow:hidden}
+    .barre span{display:block;height:100%;background:var(--accent)}
+    .tab tr.autre th{font-style:italic}
+    .tab.compact th{color:var(--doux);font-weight:400}
+    .synthese{margin:.25em 0 .4em;font-size:.88em}
+    .verbatims{margin:.4em 0;padding-left:1.1em}
+    .verbatims li{margin:.25em 0;padding-left:.2em}
+
+    /* Copies individuelles */
+    .copie-tete{display:flex;justify-content:space-between;align-items:baseline;gap:1em;
+      border-bottom:2px solid var(--accent);margin-bottom:.6em}
+    .copie-tete h2{margin:0 0 .2em;font-size:1.4em}
+    .copie-tete .doux{font-size:.85em}
+    .copie + .copie:not(.nouvelle-page){margin-top:2.2em}
+    .meta-etape{margin:-.3em 0 .6em;font-size:.85em;color:var(--doux)}
+    .parcours{display:flex;flex-wrap:wrap;align-items:center;gap:.3em .4em;margin:.2em 0 1em;font-size:.85em}
+    .parcours .etape{border:1px solid var(--bord);border-radius:99px;padding:.05em .7em;background:var(--fond-doux)}
+    .parcours .etape.inacheve{border-style:dashed;background:none}
+    .parcours .fleche{color:var(--doux)}
+    .parcours .fin{color:var(--doux);font-style:italic}
+
+    /* Filtre */
+    .filtre-doc{border:1px solid var(--accent);border-radius:6px;padding:.6em .9em;margin:0 0 1.2em;break-inside:avoid}
+    .filtre-doc .titre-filtre{margin:0 0 .3em;font-weight:600;color:var(--accent)}
+    .filtre-doc ul{margin:.2em 0 .4em;padding-left:1.2em}
+    .filtre-doc .effectif-filtre{margin:0;font-size:.9em}
+  </style>
+</head>
+<body>
+
+{% if opts.titre %}
+  <section class="page-titre">
+    <p class="surtitre">{{ config.nom_etude }}</p>
+    <h1>{{ titre_document }}</h1>
+    <p class="sous-titre">Édité le {{ date_edition|date:"j F Y à H:i" }}</p>
+    <div class="chiffres">
+      <div><strong>{{ nb_questions }}</strong><span>question{{ nb_questions|pluralize }}</span></div>
+      <div><strong>{{ nb_participants }}</strong><span>participant{{ nb_participants|pluralize }} ayant répondu</span></div>
+      <div><strong>{{ nb_passages }}</strong><span>passage{{ nb_passages|pluralize }} terminé{{ nb_passages|pluralize }}</span></div>
+      {% if copies %}<div><strong>{{ copies|length }}</strong><span>copie{{ copies|length|pluralize }} individuelle{{ copies|length|pluralize }}</span></div>{% endif %}
+    </div>
+    {% if opts.principal == "agrege" %}<p class="doux">Résultats calculés sur les passages terminés et les réponses de profil.</p>{% endif %}
+    {% include "etude/_imp_filtre.html" %}
+  </section>
+{% endif %}
+
+{% if opts.sommaire %}
+  <nav class="sommaire{% if opts.titre %} nouvelle-page{% endif %}">
+    <h2 class="titre-partie">Sommaire</h2>
+    <ol>
+      {% if opts.textes %}<li><a href="#textes">Textes de l'étude</a></li>{% endif %}
+      {% if principal %}
+        <li><a href="#principal">{% if opts.principal == "agrege" %}Questionnaire et résultats{% else %}Questionnaire{% endif %}</a>
+          <ol>{% for s in principal %}{% if s.titre %}<li><a href="#p-{{ s.ancre }}">{{ s.titre }}</a></li>{% endif %}{% endfor %}</ol>
+        </li>
+      {% endif %}
+      {% if copies %}
+        <li><a href="#copies">Réponses individuelles</a>
+          <ol>{% for c in copies %}<li><a href="#copie-{{ c.participant.pk }}">Participant P-{{ c.participant.jeton|slice:":8" }}</a></li>{% endfor %}</ol>
+        </li>
+      {% endif %}
+    </ol>
+  </nav>
+{% endif %}
+
+{% if opts.textes %}
+  <section id="textes"{% if opts.titre or opts.sommaire %} class="nouvelle-page"{% endif %}>
+    <h2 class="titre-partie">Textes de l'étude</h2>
+    <h3 class="titre-bloc">Accueil et consentement — {{ config.titre_accueil }}</h3>
+    <div class="consigne">{{ config.description|markdown }}</div>
+    <p class="doux">Bouton : « {{ config.bouton_consentement }} »</p>
+    {% if config.intro_profil %}
+      <h3 class="titre-bloc">Introduction du profil</h3>
+      <div class="consigne">{{ config.intro_profil|markdown }}</div>
+    {% endif %}
+    <h3 class="titre-bloc">Entre deux groupes — {{ config.continuer_titre }}</h3>
+    <div class="consigne"><p>{{ config.continuer_texte_suite }}</p>
+      <p class="doux">Boutons : « {{ config.continuer_bouton_continuer }} » / « {{ config.continuer_bouton_arreter }} »</p></div>
+    <h3 class="titre-bloc">Remerciement</h3>
+    <div class="consigne">{{ config.texte_remerciement|markdown }}</div>
+  </section>
+{% endif %}
+
+{% if principal %}
+  <section id="principal"{% if opts.titre or opts.sommaire or opts.textes %} class="nouvelle-page"{% endif %}>
+    <h2 class="titre-partie">{% if opts.principal == "agrege" %}Questionnaire et résultats{% else %}Questionnaire{% endif %}</h2>
+    {% if opts.principal == "agrege" %}{% include "etude/_imp_filtre.html" %}{% endif %}
+    {% include "etude/_imp_sections.html" with sections=principal prefixe="p-" %}
+  </section>
+{% elif opts.principal != "aucun" %}
+  <p class="vide">Aucune question sélectionnée.</p>
+{% endif %}
+
+{% if opts.individuelles %}
+  <section id="copies"{% if opts.titre or opts.sommaire or opts.textes or principal %} class="nouvelle-page"{% endif %}>
+    <h2 class="titre-partie">Réponses individuelles</h2>
+    {% include "etude/_imp_filtre.html" %}
+    {% for c in copies %}
+      <article class="copie{% if opts.saut_participant and not forloop.first %} nouvelle-page{% endif %}" id="copie-{{ c.participant.pk }}">
+        <header class="copie-tete">
+          <h2>Participant P-{{ c.participant.jeton|slice:":8" }}</h2>
+          <span class="doux">inscrit le {{ c.participant.cree_le|date:"d/m/Y" }} · {{ c.participant.nb_termines }} groupe{{ c.participant.nb_termines|pluralize }} terminé{{ c.participant.nb_termines|pluralize }}{% if not c.participant.consentement %} · consentement non enregistré{% endif %}</span>
+        </header>
+        {% if c.parcours %}
+          <div class="parcours" aria-label="Parcours">
+            <strong>Parcours{% if c.parcours.duree_totale %} ({{ c.parcours.duree_totale }}){% endif %} :</strong>
+            {% for e in c.parcours.etapes %}
+              <span class="etape{% if not e.termine %} inacheve{% endif %}">{{ forloop.counter }}. {{ e.titre }}{% if e.duree %} · {{ e.duree }}{% endif %}</span>
+              <span class="fleche" aria-hidden="true">→</span>
+            {% endfor %}
+            <span class="fin">{{ c.parcours.fin }}</span>
+          </div>
+        {% endif %}
+        {% if c.sections %}
+          {% include "etude/_imp_sections.html" with sections=c.sections prefixe="" %}
+        {% else %}
+          <p class="vide">Aucune réponse pour les questions sélectionnées.</p>
+        {% endif %}
+      </article>
+    {% empty %}
+      <p class="vide">Aucun participant sélectionné{% if filtre %} ne correspond au filtre{% endif %}.</p>
+    {% endfor %}
+  </section>
+{% endif %}
+
+</body>
+</html>

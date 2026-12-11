@@ -1,0 +1,25 @@
+{% load md_extras %}{# Sections → blocs → questions. Variables : sections, opts, prefixe (ancres) #}
+{% for s in sections %}
+  <section class="section-doc{% if opts.saut_section and not forloop.first %} nouvelle-page{% endif %}"{% if prefixe %} id="{{ prefixe }}{{ s.ancre }}"{% endif %}>
+    {% if s.titre %}
+      <h2 class="titre-section">{{ s.titre }}{% if s.portee %} <span class="etiquette">{{ s.portee }}</span>{% endif %}</h2>
+    {% endif %}
+    {% if s.etape %}
+      <p class="meta-etape">commencé le {{ s.etape.debut|date:"d/m/Y à H:i" }}{% if s.etape.duree %} · durée {{ s.etape.duree }}{% endif %}{% if not s.etape.termine %} · <strong>non terminé</strong>{% endif %}</p>
+    {% endif %}
+    {% if s.note %}<p class="vide">{{ s.note }}</p>{% endif %}
+    {% for b in s.blocs %}{% if b.vues %}
+      <div class="bloc">
+        {% if b.titre %}<h3 class="titre-bloc">{{ b.titre }}</h3>{% endif %}
+        {% if b.groupe %}
+          {% if opts.consignes and b.groupe.consigne %}<div class="consigne">{{ b.groupe.consigne|markdown }}</div>{% endif %}
+          {% if opts.medias == "encart" and b.groupe.media %}{% include "etude/_imp_media.html" with m=b.groupe.media %}{% endif %}
+        {% endif %}
+        {% for v in b.vues %}
+          {% if v.ecran %}<div class="ecran"><span>Écran {{ v.ecran }}</span></div>{% endif %}
+          {% include "etude/_imp_question.html" %}
+        {% endfor %}
+      </div>
+    {% endif %}{% endfor %}
+  </section>
+{% endfor %}

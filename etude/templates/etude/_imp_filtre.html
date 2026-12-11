@@ -1,0 +1,7 @@
+{% if filtre %}
+<div class="filtre-doc">
+  <p class="titre-filtre">Filtre appliqué : participants ayant répondu</p>
+  <ul>{% for c in filtre.criteres %}<li>{{ c }}</li>{% endfor %}</ul>
+  <p class="effectif-filtre"><strong>{{ filtre.nb }}</strong> participant{{ filtre.nb|pluralize }} retenu{{ filtre.nb|pluralize }} sur {{ filtre.total }}{% if filtre.criteres|length > 1 %} (tous les critères à la fois){% endif %}.</p>
+</div>
+{% endif %}

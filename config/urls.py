@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.urls import path
 
 from etude import views
-from etude import editeur
+from etude import editeur, impression
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -32,6 +32,8 @@ urlpatterns = [
     path("editeur/medias/<int:mid>/supprimer/", editeur.media_supprimer, name="editeur_media_supprimer"),
     path("editeur/parametres/", editeur.parametres, name="editeur_parametres"),
     path("editeur/resultats/", editeur.resultats, name="editeur_resultats"),
+    path("editeur/impression/", impression.impression, name="editeur_impression"),
+    path("editeur/impression/document/", impression.impression_document, name="editeur_impression_document"),
     path("editeur/export/passages/", editeur.export_passages, name="editeur_export_passages"),
     path("editeur/export/participants/", editeur.export_participants, name="editeur_export_participants"),
     path("editeur/apercu/", editeur.apercu_questionnaire, name="editeur_apercu_questionnaire"),

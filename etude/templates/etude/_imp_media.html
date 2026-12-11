@@ -1,0 +1,7 @@
+<div class="encart-media">
+  <span class="em-ico" aria-hidden="true">{% if m.type_media == "audio" %}♪{% else %}▶{% endif %}</span>
+  <div class="em-corps">
+    <strong>{{ m.get_type_media_display }}{% if m.titre %} : {{ m.titre }}{% endif %}</strong>
+    <span class="doux">code <code>{{ m.code }}</code> · {{ m.nom_fichier }}{% if m.vtt %} · sous-titres{% endif %}</span>
+  </div>
+</div>

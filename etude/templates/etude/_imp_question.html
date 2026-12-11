@@ -1,0 +1,155 @@
+{# Rendu imprimable d'une question. `v` = vue préparée par impression.py (mode : vierge / agrege / individuel). #}
+{% with q=v.q %}
+<article class="iq iq-{{ v.mode }} iq-{{ q.type }}">
+  <header class="iq-tete">
+    {% if v.num %}<span class="num">{{ v.num }}</span>{% endif %}
+    <div class="iq-titre">
+      <h4>{{ q.libelle }}{% if opts.obligatoire and q.obligatoire %} <span class="requis" title="obligatoire">*</span>{% endif %}</h4>
+      <div class="meta">
+        {% if opts.codes and opts.numerotation != "code" %}<code>{{ q.code }}</code>{% endif %}
+        {% if opts.types %}<span>{{ q.get_type_display }}{% if q.choix_multiple and q.type == "choix" or q.choix_multiple and q.type == "cartes" %} · réponses multiples{% endif %}</span>{% endif %}
+        {% if v.groupe_meta %}<span>{{ q.groupe|default:"Sans groupe" }}</span>{% endif %}
+        {% if not q.active %}<span class="etiquette">inactive</span>{% endif %}
+        {% if v.mode == "agrege" %}<span class="effectif">n = {{ v.n }}</span>{% endif %}
+      </div>
+    </div>
+  </header>
+
+  {% if opts.aide and q.aide %}<p class="aide">{{ q.aide }}</p>{% endif %}
+  {% if opts.medias == "encart" and q.media %}{% include "etude/_imp_media.html" with m=q.media %}{% endif %}
+
+  {% if v.non_aborde %}
+    <p class="vide">Groupe non abordé par ce participant.</p>
+
+  {% elif v.mode == "agrege" and not v.n %}
+    <p class="vide">Aucune réponse.</p>
+
+  {% elif v.mode == "individuel" and v.vide %}
+    <p class="vide">Sans réponse.</p>
+
+  {# ------------------------- Individuel compact ------------------------- #}
+  {% elif v.mode == "individuel" and v.compact %}
+    {% if q.type == "matrice" %}
+      <table class="tab compact">
+        {% for l in v.lignes %}<tr><th scope="row">{{ l.libelle }}</th><td>{{ l.choisi|default:"—" }}</td></tr>{% endfor %}
+      </table>
+    {% elif q.type == "dragdrop" %}
+      <ol class="classement">{% for lib in v.classement %}<li>{{ lib }}</li>{% endfor %}</ol>
+    {% elif q.type == "texte" or q.type == "longtext" %}
+      <blockquote class="reponse-texte">{{ v.texte|linebreaksbr }}</blockquote>
+    {% else %}
+      <p class="reponse">{{ v.resume }}{% if q.type == "echelle" %} <span class="doux">(échelle {{ q.min_val }}–{{ q.max_val }}{% if q.label_min or q.label_max %} : {{ q.label_min }} → {{ q.label_max }}{% endif %})</span>{% endif %}</p>
+    {% endif %}
+
+  {# ------------------------------ Échelle ------------------------------- #}
+  {% elif q.type == "echelle" %}
+    {% if v.mode == "agrege" %}
+      <table class="tab barres">
+        {% for g in v.grads %}
+          <tr>
+            <th scope="row">{{ g.libelle }}{% if forloop.first and q.label_min %} <span class="doux">{{ q.label_min }}</span>{% elif forloop.last and q.label_max %} <span class="doux">{{ q.label_max }}</span>{% endif %}</th>
+            <td class="col-barre"><span class="barre"><span style="width:{{ g.pct }}%"></span></span></td>
+            <td class="nb">{{ g.n }}</td><td class="nb">{{ g.pct }} %</td>
+          </tr>
+        {% endfor %}
+      </table>
+      <p class="synthese">Moyenne <strong>{{ v.moyenne }}</strong> · médiane <strong>{{ v.mediane }}</strong> · écart-type {{ v.ecart_type }}</p>
+    {% else %}
+      <div class="echelle">
+        {% if q.label_min %}<span class="borne">{{ q.label_min }}</span>{% endif %}
+        {% for g in v.grads %}<span class="grad{% if g.coche %} coche{% endif %}">{{ g.libelle }}</span>{% endfor %}
+        {% if q.label_max %}<span class="borne">{{ q.label_max }}</span>{% endif %}
+      </div>
+    {% endif %}
+
+  {# --------------------------- Choix / cartes --------------------------- #}
+  {% elif q.type == "choix" or q.type == "cartes" %}
+    {% if v.mode == "agrege" %}
+      <table class="tab barres">
+        {% for o in v.options %}
+          <tr>
+            <th scope="row">{{ o.libelle }}{% if o.description %}<span class="desc">{{ o.description }}</span>{% endif %}</th>
+            <td class="col-barre"><span class="barre"><span style="width:{{ o.pct }}%"></span></span></td>
+            <td class="nb">{{ o.n }}</td><td class="nb">{{ o.pct }} %</td>
+          </tr>
+        {% endfor %}
+        {% for o in v.autres %}
+          <tr class="autre">
+            <th scope="row">{{ o.libelle }} <span class="doux">(valeur hors liste)</span></th>
+            <td class="col-barre"><span class="barre"><span style="width:{{ o.pct }}%"></span></span></td>
+            <td class="nb">{{ o.n }}</td><td class="nb">{{ o.pct }} %</td>
+          </tr>
+        {% endfor %}
+      </table>
+      {% if q.choix_multiple %}<p class="synthese doux">Plusieurs réponses possibles : % des répondants, total supérieur à 100 %.</p>{% endif %}
+    {% else %}
+      <ul class="options">
+        {% for o in v.options %}
+          <li class="{% if o.coche %}coche{% endif %}">
+            <span class="case{% if not q.choix_multiple %} ronde{% endif %}" aria-hidden="true">{% if o.coche %}{% if q.choix_multiple %}✕{% else %}●{% endif %}{% endif %}</span>
+            <span>{{ o.libelle }}{% if o.description %}<span class="desc">{{ o.description }}</span>{% endif %}</span>
+          </li>
+        {% endfor %}
+      </ul>
+      {% if v.autres %}<p class="doux">Autre valeur enregistrée : {{ v.autres|join:", " }}</p>{% endif %}
+    {% endif %}
+
+  {# ------------------------------ Matrice ------------------------------- #}
+  {% elif q.type == "matrice" %}
+    <table class="tab matrice">
+      <thead><tr><th></th>{% for c in v.colonnes %}<th>{{ c }}</th>{% endfor %}{% if v.mode == "agrege" %}<th class="nb">n</th>{% endif %}</tr></thead>
+      <tbody>
+        {% for l in v.lignes %}
+          <tr>
+            <th scope="row">{{ l.libelle }}</th>
+            {% for c in l.cellules %}
+              {% if v.mode == "agrege" %}
+                <td class="nb" style="background:rgba(58,125,153,{{ c.fond }})">{{ c.n }}<span class="pct">{{ c.pct }} %</span></td>
+              {% else %}
+                <td class="centre"><span class="case ronde">{% if c.coche %}●{% endif %}</span></td>
+              {% endif %}
+            {% endfor %}
+            {% if v.mode == "agrege" %}<td class="nb doux">{{ l.n }}</td>{% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+  {# ---------------------------- Classement ------------------------------ #}
+  {% elif q.type == "dragdrop" %}
+    {% if v.mode == "agrege" %}
+      <table class="tab matrice">
+        <thead><tr><th>Élément</th><th class="nb">Rang moyen</th>{% for i in v.positions %}<th class="nb">{{ i }}<sup>{% if i == 1 %}er{% else %}e{% endif %}</sup></th>{% endfor %}</tr></thead>
+        <tbody>
+          {% for it in v.rangs %}
+            <tr>
+              <th scope="row">{{ it.libelle }}</th>
+              <td class="nb"><strong>{{ it.moyen }}</strong></td>
+              {% for d in it.distribution %}<td class="nb" style="background:rgba(58,125,153,{{ d.fond }})">{{ d.n }}</td>{% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="synthese doux">Trié par rang moyen (1 = le plus important). Colonnes : nombre de participants ayant placé l'élément à ce rang.</p>
+    {% elif v.mode == "individuel" %}
+      <ol class="classement">{% for lib in v.classement %}<li>{{ lib }}</li>{% endfor %}</ol>
+    {% else %}
+      <p class="doux consigne-type">Classer du plus important (1) au moins important.</p>
+      <ul class="options">
+        {% for o in v.options %}<li><span class="rang" aria-hidden="true"></span><span>{{ o.libelle }}</span></li>{% endfor %}
+      </ul>
+    {% endif %}
+
+  {# ------------------------------- Texte -------------------------------- #}
+  {% else %}
+    {% if v.mode == "agrege" %}
+      <ul class="verbatims">{% for t in v.verbatims %}<li>{{ t|linebreaksbr }}</li>{% endfor %}</ul>
+      {% if v.restants %}<p class="synthese doux">… et {{ v.restants }} autre{{ v.restants|pluralize }} réponse{{ v.restants|pluralize }} non affichée{{ v.restants|pluralize }}.</p>{% endif %}
+    {% elif v.mode == "individuel" %}
+      <blockquote class="reponse-texte">{{ v.texte|linebreaksbr }}</blockquote>
+    {% else %}
+      <div class="zone-texte lignes-{{ v.lignes_texte }}"></div>
+    {% endif %}
+  {% endif %}
+</article>
+{% endwith %}

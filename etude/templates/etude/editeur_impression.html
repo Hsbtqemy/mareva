@@ -1,0 +1,408 @@
+{% extends "etude/editeur_base.html" %}
+{% block titre %}Impression{% endblock %}
+{% block nav_impression %}actif{% endblock %}
+
+{% block style %}
+  .cadre{max-width:1600px}
+  .imp{display:grid;grid-template-columns:minmax(320px,410px) 1fr;gap:18px;align-items:start}
+  @media (max-width:900px){.imp{grid-template-columns:1fr}}
+  .panneau{position:sticky;top:72px;max-height:calc(100vh - 90px);overflow:auto;padding-right:4px}
+  .panneau .section{margin:0 0 12px;padding:12px 14px}
+  .panneau .section h2{font-size:14px;margin:0 0 8px}
+  .panneau .opt{display:flex;margin:4px 0}
+  .panneau .champ-bloc{margin-bottom:10px}
+  .panneau select.champ,.panneau input.champ{padding:6px 9px;font-size:14px}
+  .attenue{opacity:.45}
+  .mini{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 8px}
+  .mini .btn{font-size:12px;padding:4px 9px}
+  /* Arbre des questions */
+  .arbre{font-size:13px}
+  .arbre-entete,.ag-q{display:grid;grid-template-columns:1fr 54px 60px;align-items:center;gap:4px}
+  .arbre-entete{color:var(--doux);font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding:0 2px 4px;
+    border-bottom:1px solid var(--bord)}
+  .arbre-entete span:not(:first-child),.ag-q input{justify-self:center}
+  .arbre-groupe{border-bottom:1px solid var(--bord);padding:6px 0}
+  .ag-tete{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px}
+  .ag-tete label{display:inline-flex;align-items:center;gap:6px;color:var(--texte);font-size:13px;margin:0}
+  .ag-tete .doux{font-size:11px}
+  .ag-q{padding:2px 0 2px 22px}
+  .ag-lib{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ag-lib code{font-size:11px;color:var(--doux)}
+  .ag-q.inactive .ag-lib{color:var(--doux);text-decoration:line-through}
+  .liste-p{max-height:220px;overflow:auto;border:1px solid var(--bord);border-radius:8px;padding:6px 8px;margin-top:6px}
+  .liste-p label{display:flex;gap:8px;align-items:center;color:var(--texte);font-size:13px;margin:3px 0}
+  .liste-p .mono{font-family:ui-monospace,Consolas,monospace}
+  /* Aperçu */
+  .apercu{display:flex;flex-direction:column;gap:10px}
+  .apercu .outils{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .apercu iframe{width:100%;height:calc(100vh - 150px);min-height:480px;border:1px solid var(--bord);
+    border-radius:var(--rayon);background:#e4e8ec}
+  .etat{font-size:12px;color:var(--doux)}
+  /* Critères de filtre */
+  .critere{border:1px solid var(--bord);border-radius:8px;padding:8px 10px;margin-bottom:8px;background:var(--surface2);position:relative}
+  .critere .champ{font-size:13px;padding:5px 8px;margin-bottom:6px}
+  .critere .suppr{position:absolute;top:4px;right:6px;border:0;background:none;color:var(--doux);font-size:16px;cursor:pointer}
+  .critere .suppr:hover{color:var(--erreur)}
+  .critere .q-sel{width:calc(100% - 24px)}
+  .crit-corps label{display:flex;gap:6px;align-items:center;color:var(--texte);font-size:13px;margin:2px 0}
+  .crit-corps .rangee{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--doux)}
+  .crit-corps .rangee .champ{width:auto;flex:1;margin:0}
+  .etat-filtre{font-size:13px;margin:8px 0 0}
+{% endblock %}
+
+{% block contenu %}
+<h1>Impression / PDF</h1>
+<div class="imp">
+  <form class="panneau" id="form-imp" method="get" action="" data-doc="{{ url_base_document }}">
+    <input type="hidden" name="c" value="1">
+    {# Sentinelles : une liste vide doit rester vide (et non « valeur par défaut »). #}
+    <input type="hidden" name="q" value=""><input type="hidden" name="r" value=""><input type="hidden" name="p" value="">
+
+    <div class="section">
+      <h2>Contenu principal</h2>
+      <div class="champ-bloc">
+        <select class="champ" name="principal" aria-label="Contenu principal">
+          {% for val, lib in choix.principal %}<option value="{{ val }}"{% if opts.principal == val %} selected{% endif %}>{{ lib }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="champ-bloc" data-depend="principal=agrege">
+        <label for="verbatims">Réponses texte affichées par question (0 = toutes)</label>
+        <input class="champ" type="number" min="0" id="verbatims" name="verbatims" value="{{ opts.verbatims }}">
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Filtrer les participants</h2>
+      <p class="aide-champ" style="margin:0 0 8px">Ne garder que les participants ayant donné une réponse précise.
+        Plusieurs critères : tous doivent être remplis. S'applique aux résultats agrégés et aux copies individuelles.</p>
+      <div id="filtres"></div>
+      <button type="button" class="btn" id="ajout-critere" style="font-size:13px;padding:6px 11px">+ Ajouter un critère</button>
+      {% if filtre %}<p class="etat-filtre"><strong>{{ filtre.nb }}</strong> participant{{ filtre.nb|pluralize }} sur {{ filtre.total }} correspond{{ filtre.nb|pluralize:"ent" }} au filtre.</p>{% endif %}
+    </div>
+
+    <div class="section">
+      <h2>Réponses individuelles</h2>
+      <label class="opt"><input class="case" type="checkbox" name="individuelles" value="1"{% if opts.individuelles %} checked{% endif %}> Ajouter une copie par participant</label>
+      <div data-depend="individuelles">
+        <div class="champ-bloc" style="margin-top:8px">
+          <select class="champ" name="style_indiv" aria-label="Présentation des copies">
+            {% for val, lib in choix.style_indiv %}<option value="{{ val }}"{% if opts.style_indiv == val %} selected{% endif %}>{{ lib }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="champ-bloc">
+          <select class="champ" name="ordre_indiv" aria-label="Ordre des réponses dans une copie">
+            {% for val, lib in choix.ordre_indiv %}<option value="{{ val }}"{% if opts.ordre_indiv == val %} selected{% endif %}>{{ lib }}</option>{% endfor %}
+          </select>
+          <p class="aide-champ">Chronologique : les groupes dans l'ordre où la personne les a tirés, avec le temps passé sur chacun.</p>
+        </div>
+        <label class="opt"><input class="case" type="checkbox" name="saut_participant" value="1"{% if opts.saut_participant %} checked{% endif %}> Un participant par page</label>
+        <label class="opt"><input class="case" type="checkbox" name="non_abordes" value="1"{% if opts.non_abordes %} checked{% endif %}> Signaler les groupes non abordés</label>
+        <label class="opt"><input class="case" type="checkbox" name="p_tous" value="1" id="p-tous"{% if opts.participants is None %} checked{% endif %}> Tous les participants ayant répondu ({{ participants|length }})</label>
+        <div class="liste-p" id="liste-p">
+          {% for p in participants %}
+            <label><input class="case" type="checkbox" name="p" value="{{ p.pk }}"{% if p.pk in participants_choisis %} checked{% endif %}>
+              <span class="mono">P-{{ p.jeton|slice:":8" }}</span>
+              <span class="doux">{{ p.cree_le|date:"d/m/Y" }} · {{ p.nb_termines }} gr.{% if p.code_acces %} · {{ p.code_acces.code }}{% endif %}</span></label>
+          {% empty %}
+            <p class="aide-champ">Aucun participant n'a encore répondu.</p>
+          {% endfor %}
+        </div>
+        <p class="aide-champ">Le code d'accès n'apparaît que dans cette liste, jamais dans le document.</p>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Organisation</h2>
+      <div class="champ-bloc">
+        <label for="regroupement">Regroupement</label>
+        <select class="champ" name="regroupement" id="regroupement">
+          {% for val, lib in choix.regroupement %}<option value="{{ val }}"{% if opts.regroupement == val %} selected{% endif %}>{{ lib }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="champ-bloc">
+        <label for="numerotation">Numérotation des questions</label>
+        <select class="champ" name="numerotation" id="numerotation">
+          {% for val, lib in choix.numerotation %}<option value="{{ val }}"{% if opts.numerotation == val %} selected{% endif %}>{{ lib }}</option>{% endfor %}
+        </select>
+      </div>
+      <label class="opt"><input class="case" type="checkbox" name="saut_section" value="1"{% if opts.saut_section %} checked{% endif %}> Chaque section sur une nouvelle page</label>
+    </div>
+
+    <div class="section">
+      <h2>Contenu des questions</h2>
+      <label class="opt"><input class="case" type="checkbox" name="consignes" value="1"{% if opts.consignes %} checked{% endif %}> Consignes des groupes</label>
+      <label class="opt"><input class="case" type="checkbox" name="aide" value="1"{% if opts.aide %} checked{% endif %}> Textes d'aide</label>
+      <label class="opt"><input class="case" type="checkbox" name="codes" value="1"{% if opts.codes %} checked{% endif %}> Codes (en-têtes de l'export CSV)</label>
+      <label class="opt"><input class="case" type="checkbox" name="types" value="1"{% if opts.types %} checked{% endif %}> Type de question</label>
+      <label class="opt"><input class="case" type="checkbox" name="obligatoire" value="1"{% if opts.obligatoire %} checked{% endif %}> Marquer les questions obligatoires (*)</label>
+      <div class="champ-bloc" style="margin-top:8px">
+        <label for="medias">Médias (vidéo, audio)</label>
+        <select class="champ" name="medias" id="medias">
+          {% for val, lib in choix.medias %}<option value="{{ val }}"{% if opts.medias == val %} selected{% endif %}>{{ lib }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Questions</h2>
+      <div class="mini">
+        <button type="button" class="btn" data-sel="toutes">Toutes</button>
+        <button type="button" class="btn" data-sel="actives">Actives</button>
+        <button type="button" class="btn" data-sel="aucune">Aucune</button>
+        <button type="button" class="btn" data-rep="1">Réponses : toutes</button>
+        <button type="button" class="btn" data-rep="0">Réponses : aucune</button>
+      </div>
+      <div class="arbre">
+        <div class="arbre-entete"><span>Question</span><span>Afficher</span><span>Réponses</span></div>
+        {% for g in groupes %}
+          <div class="arbre-groupe">
+            <div class="ag-tete">
+              <label><input class="case sel-groupe" type="checkbox" aria-label="Tout le groupe {{ g.titre }}"> <strong>{{ g.titre }}</strong></label>
+              <span class="doux">{{ g.portee }}{% if g.groupe and not g.groupe.active %} · inactif{% endif %}</span>
+            </div>
+            {% for it in g.questions %}
+              <div class="ag-q{% if not it.active %} inactive{% endif %}">
+                <span class="ag-lib" title="{{ it.q.libelle }}"><code>{{ it.q.code }}</code> {{ it.q.libelle }}</span>
+                <input class="case sel-q" type="checkbox" name="q" value="{{ it.q.pk }}"{% if it.affichee %} checked{% endif %} data-active="{{ it.active|yesno:'1,0' }}" aria-label="Afficher {{ it.q.code }}">
+                <input class="case sel-r" type="checkbox" name="r" value="{{ it.q.pk }}"{% if it.reponses %} checked{% endif %} aria-label="Réponses de {{ it.q.code }}">
+              </div>
+            {% endfor %}
+          </div>
+        {% empty %}
+          <p class="aide-champ">Aucune question.</p>
+        {% endfor %}
+      </div>
+      <p class="aide-champ">« Réponses » décoché : la question s'imprime vierge, sans résultats ni réponses individuelles.</p>
+    </div>
+
+    <div class="section">
+      <h2>Document</h2>
+      <label class="opt"><input class="case" type="checkbox" name="titre" value="1"{% if opts.titre %} checked{% endif %}> Page de titre</label>
+      <label class="opt"><input class="case" type="checkbox" name="sommaire" value="1"{% if opts.sommaire %} checked{% endif %}> Sommaire</label>
+      <label class="opt"><input class="case" type="checkbox" name="textes" value="1"{% if opts.textes %} checked{% endif %}> Textes de l'étude (accueil, profil, remerciement)</label>
+      <div class="ligne" style="margin-top:8px">
+        <div class="champ-bloc">
+          <label for="orientation">Orientation</label>
+          <select class="champ" name="orientation" id="orientation">
+            {% for val, lib in choix.orientation %}<option value="{{ val }}"{% if opts.orientation == val %} selected{% endif %}>{{ lib }}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="champ-bloc">
+          <label for="taille">Taille du texte</label>
+          <select class="champ" name="taille" id="taille">
+            {% for val, lib in choix.taille %}<option value="{{ val }}"{% if opts.taille == val %} selected{% endif %}>{{ lib }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+    </div>
+    <noscript><button class="btn primaire" type="submit">Appliquer</button></noscript>
+  </form>
+
+  <div class="apercu">
+    <div class="outils">
+      <button type="button" class="btn primaire" id="btn-imprimer">🖨 Imprimer / Enregistrer en PDF</button>
+      <a class="btn" id="lien-onglet" href="{{ url_document }}" target="_blank" rel="noopener">Ouvrir dans un onglet ↗</a>
+      <span class="etat" id="etat"></span>
+    </div>
+    <iframe id="apercu-doc" src="{{ url_document }}" title="Aperçu du document"></iframe>
+    <p class="aide-champ">Dans la fenêtre d'impression, choisir « Enregistrer au format PDF ». Pour un rendu fidèle,
+      activer « Graphiques d'arrière-plan » et désactiver « En-têtes et pieds de page ». Les réglages sont dans
+      l'adresse de cette page : mettez-la en favori pour retrouver une configuration.</p>
+  </div>
+</div>
+{% endblock %}
+
+{% block script %}
+{{ meta_questions|json_script:"meta-questions" }}
+{{ filtres|json_script:"filtres-init" }}
+<script>
+// Critères de filtre : chaque ligne entretient un champ caché name="f" (JSON),
+// relu côté serveur par impression._lire_filtres. Contenu construit via le DOM
+// (textContent) : aucun libellé n'est injecté comme HTML.
+(function(){
+  var META = JSON.parse(document.getElementById('meta-questions').textContent);
+  var INIT = JSON.parse(document.getElementById('filtres-init').textContent);
+  var parId = {}; META.forEach(function(m){ parId[m.id] = m; });
+  var zone = document.getElementById('filtres');
+  var form = document.getElementById('form-imp');
+
+  function el(tag, attrs, texte){
+    var e = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function(k){ e.setAttribute(k, attrs[k]); });
+    if (texte != null) e.textContent = texte;
+    return e;
+  }
+  function select(options, cls, valeur){
+    var s = el('select', {'class': 'champ ' + cls});
+    options.forEach(function(o){
+      var opt = el('option', {value: o[0]}, o[1]);
+      if (String(o[0]) === String(valeur)) opt.selected = true;
+      s.appendChild(opt);
+    });
+    return s;
+  }
+  function cases(choix, coches){
+    var d = el('div');
+    choix.forEach(function(c){
+      var l = el('label'), i = el('input', {type: 'checkbox', 'class': 'case crit-v', value: c.v});
+      if (coches.indexOf(c.v) >= 0) i.checked = true;
+      l.appendChild(i); l.appendChild(document.createTextNode(c.l)); d.appendChild(l);
+    });
+    return d;
+  }
+  function signaler(){ form.dispatchEvent(new Event('change')); }
+
+  function ajouter(f){
+    f = f || {};
+    var ligne = el('div', {'class': 'critere'});
+    var qsel = el('select', {'class': 'champ q-sel', 'aria-label': 'Question du critère'});
+    qsel.appendChild(el('option', {value: ''}, '— Choisir une question —'));
+    var groupes = {};
+    META.forEach(function(m){
+      if (!groupes[m.groupe]) { groupes[m.groupe] = el('optgroup', {label: m.groupe}); qsel.appendChild(groupes[m.groupe]); }
+      var o = el('option', {value: m.id}, m.code + ' — ' + m.libelle);
+      if (m.id === f.q) o.selected = true;
+      groupes[m.groupe].appendChild(o);
+    });
+    var corps = el('div', {'class': 'crit-corps'});
+    var cache = el('input', {type: 'hidden', name: 'f'});
+    var suppr = el('button', {type: 'button', 'class': 'suppr', 'aria-label': 'Retirer ce critère', title: 'Retirer'}, '×');
+    ligne.appendChild(suppr); ligne.appendChild(qsel); ligne.appendChild(corps); ligne.appendChild(cache);
+
+    function rendre(f){
+      corps.textContent = '';
+      var m = parId[qsel.value]; if (!m) return;
+      var v = f.v || [];
+      if (m.type === 'choix' || m.type === 'cartes') {
+        corps.appendChild(el('div', {'class': 'rangee'}, 'A choisi :'));
+        corps.appendChild(cases(m.choix, v));
+      } else if (m.type === 'echelle') {
+        var r = el('div', {'class': 'rangee'});
+        r.appendChild(document.createTextNode('Entre'));
+        r.appendChild(el('input', {type: 'number', 'class': 'champ crit-min', value: f.min != null ? f.min : m.min, min: m.min, max: m.max}));
+        r.appendChild(document.createTextNode('et'));
+        r.appendChild(el('input', {type: 'number', 'class': 'champ crit-max', value: f.max != null ? f.max : m.max, min: m.min, max: m.max}));
+        corps.appendChild(r);
+      } else if (m.type === 'matrice') {
+        corps.appendChild(select(m.sq.map(function(s){ return [s.id, s.l]; }), 'crit-sq', f.sq));
+        corps.appendChild(el('div', {'class': 'rangee'}, 'A répondu :'));
+        corps.appendChild(cases(m.choix, v));
+      } else if (m.type === 'dragdrop') {
+        corps.appendChild(select(m.choix.map(function(c){ return [c.v, c.l]; }), 'crit-item', f.item));
+        var rangs = m.choix.map(function(c, i){ return [i + 1, i === 0 ? 'classé en 1re position' : 'classé dans les ' + (i + 1) + ' premiers']; });
+        corps.appendChild(select(rangs, 'crit-rang', f.rang || 1));
+      } else {
+        corps.appendChild(el('input', {type: 'text', 'class': 'champ crit-texte', placeholder: 'contient… (vide : a répondu)', value: f.texte || ''}));
+      }
+    }
+    function lire(){
+      var m = parId[qsel.value]; if (!m) return null;
+      var o = {q: m.id}, val = function(cls){ var x = corps.querySelector('.' + cls); return x ? x.value : null; };
+      var coches = Array.prototype.map.call(corps.querySelectorAll('.crit-v:checked'), function(c){ return c.value; });
+      if (m.type === 'choix' || m.type === 'cartes') { if (!coches.length) return null; o.v = coches; }
+      else if (m.type === 'echelle') { o.min = parseInt(val('crit-min'), 10); o.max = parseInt(val('crit-max'), 10); if (isNaN(o.min) || isNaN(o.max)) return null; }
+      else if (m.type === 'matrice') { if (!coches.length) return null; o.sq = parseInt(val('crit-sq'), 10); o.v = coches; }
+      else if (m.type === 'dragdrop') { o.item = val('crit-item'); o.rang = parseInt(val('crit-rang'), 10); }
+      else { o.texte = val('crit-texte') || ''; }
+      return o;
+    }
+    function maj(){ var o = lire(); cache.value = o ? JSON.stringify(o) : ''; cache.disabled = !o; }
+
+    qsel.addEventListener('change', function(){ rendre({}); maj(); });
+    corps.addEventListener('change', maj);
+    corps.addEventListener('input', maj);
+    suppr.addEventListener('click', function(){ ligne.remove(); signaler(); });
+    rendre(f); maj();
+    zone.appendChild(ligne);
+    return ligne;
+  }
+
+  INIT.forEach(ajouter);
+  document.getElementById('ajout-critere').addEventListener('click', function(){
+    ajouter().querySelector('.q-sel').focus();
+  });
+})();
+</script>
+<script>
+(function(){
+  var form = document.getElementById('form-imp');
+  var frame = document.getElementById('apercu-doc');
+  var lien = document.getElementById('lien-onglet');
+  var etat = document.getElementById('etat');
+  var base = form.dataset.doc;
+  var defilement = 0, minuteur;
+
+  function requete(){ return new URLSearchParams(new FormData(form)).toString(); }
+
+  function actualiser(){
+    clearTimeout(minuteur);
+    minuteur = setTimeout(function(){
+      var q = requete();
+      try { defilement = frame.contentWindow.scrollY || 0; } catch(e){ defilement = 0; }
+      etat.textContent = 'Mise à jour…';
+      frame.src = base + '?' + q;
+      lien.href = base + '?' + q;
+      history.replaceState(null, '', '?' + q);
+    }, 350);
+  }
+  frame.addEventListener('load', function(){
+    etat.textContent = '';
+    try { frame.contentWindow.scrollTo(0, defilement); } catch(e){}
+  });
+
+  // Dépendances visuelles (on n'utilise pas `disabled` : la valeur doit rester dans l'URL).
+  function dependances(){
+    form.querySelectorAll('[data-depend]').forEach(function(el){
+      var d = el.dataset.depend.split('='), champ = form.elements[d[0]], ok;
+      if (champ.type === 'checkbox') ok = champ.checked; else ok = champ.value === d[1];
+      el.classList.toggle('attenue', !ok);
+    });
+    document.getElementById('liste-p').classList.toggle('attenue', document.getElementById('p-tous').checked);
+  }
+
+  // Arbre : case de groupe (tout / rien / partiel).
+  function majGroupes(){
+    form.querySelectorAll('.arbre-groupe').forEach(function(g){
+      var cases = g.querySelectorAll('.sel-q'), n = 0;
+      cases.forEach(function(c){ if (c.checked) n++; });
+      var tete = g.querySelector('.sel-groupe');
+      tete.checked = n === cases.length && n > 0;
+      tete.indeterminate = n > 0 && n < cases.length;
+    });
+  }
+  form.addEventListener('change', function(e){
+    if (e.target.classList.contains('sel-groupe')) {
+      e.target.closest('.arbre-groupe').querySelectorAll('.sel-q').forEach(function(c){ c.checked = e.target.checked; });
+    }
+    majGroupes(); dependances(); actualiser();
+  });
+  form.addEventListener('input', function(e){
+    if (e.target.type === 'number' || e.target.closest('.critere')) actualiser();
+  });
+  form.addEventListener('submit', function(e){ e.preventDefault(); actualiser(); });
+
+  form.querySelectorAll('[data-sel]').forEach(function(b){
+    b.addEventListener('click', function(){
+      var mode = b.dataset.sel;
+      form.querySelectorAll('.sel-q').forEach(function(c){
+        c.checked = mode === 'toutes' || (mode === 'actives' && c.dataset.active === '1');
+      });
+      majGroupes(); actualiser();
+    });
+  });
+  form.querySelectorAll('[data-rep]').forEach(function(b){
+    b.addEventListener('click', function(){
+      form.querySelectorAll('.sel-r').forEach(function(c){ c.checked = b.dataset.rep === '1'; });
+      actualiser();
+    });
+  });
+
+  document.getElementById('btn-imprimer').addEventListener('click', function(){
+    frame.contentWindow.focus();
+    frame.contentWindow.print();
+  });
+
+  majGroupes(); dependances();
+})();
+</script>
+{% endblock %}
