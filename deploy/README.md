@@ -7,10 +7,29 @@ chemins absolus, utilisateur).
 ## Déploiement express (ce serveur — VPS Ubuntu Infomaniak)
 
 Contexte : VPS Ubuntu, IPv4 `83.228.221.204`, IPv6 `2001:1600:18:203::242`,
-dépôt **public**. Pas de nom de domaine → on utilise **sslip.io**
-(`83.228.221.204.sslip.io` résout vers l'IP) pour obtenir un **certificat HTTPS**
-Let's Encrypt sans acheter de domaine. (Un vrai domaine reste préférable à terme :
-il suffira de relancer certbot avec `-d ton-domaine`.)
+dépôt **public**. Le site répond sur **deux adresses**, avec un seul certificat
+HTTPS Let's Encrypt couvrant les deux :
+
+- `83.228.221.204.sslip.io` (sslip.io résout ce nom vers l'IP, sans DNS à gérer) ;
+- `escapegame.edito-revue.fr` (adresse « de confiance » à communiquer aux participants).
+
+La liste est dans la variable `DOMAINES` de `deployer.sh` (surchargeable :
+`sudo DOMAINES="a.fr b.fr" bash …`). Le premier nom est le nom du certificat.
+
+### Ajouter un nom de domaine
+
+1. Chez le registrar, créer un enregistrement **A** `escapegame` → `83.228.221.204`
+   (facultatif : **AAAA** → `2001:1600:18:203::242`). Vérifier la propagation :
+   `dig +short escapegame.edito-revue.fr`.
+2. Relancer `sudo bash /opt/etude/deploy/deployer.sh`. Le script ajoute le nom à
+   `DJANGO_ALLOWED_HOSTS` dans `.env` (sans toucher à la clé secrète), à
+   `server_name` dans Nginx, et **étend le certificat** existant. Un nom qui ne
+   pointe pas encore vers le serveur est ignoré pour le certificat (avertissement
+   affiché) : relancer après propagation DNS.
+
+⚠️ La session d'un participant est liée à l'adresse utilisée : communiquer **une
+seule** adresse dans les liens, et ne pas ajouter de redirection forcée d'une
+adresse vers l'autre pendant une collecte en cours.
 
 **Depuis ton Mac**, connecte-toi en SSH au serveur, puis (en root) :
 
@@ -20,7 +39,7 @@ sudo EMAIL=ton@mail.fr bash /opt/etude/deploy/deployer.sh
 ```
 
 Le script `deployer.sh` fait tout : paquets, utilisateur `etude`, venv +
-dépendances, `.env` (clé secrète générée, `ALLOWED_HOSTS` = sslip.io + IPs),
+dépendances, `.env` (clé secrète générée, `ALLOWED_HOSTS` = domaines + IPs),
 `migrate`, `collectstatic`, service systemd, Nginx, et HTTPS via certbot.
 
 Ensuite, **créer le compte admin** :
@@ -29,7 +48,8 @@ Ensuite, **créer le compte admin** :
 sudo -u etude /opt/etude/.venv/bin/python /opt/etude/manage.py createsuperuser
 ```
 
-Puis ouvrir `https://83.228.221.204.sslip.io/` (admin : `/admin/`, éditeur : `/editeur/`).
+Puis ouvrir `https://escapegame.edito-revue.fr/` ou `https://83.228.221.204.sslip.io/`
+(admin : `/admin/`, éditeur : `/editeur/`).
 
 **Pré-requis** : ports **80 et 443 ouverts** (sécurité Infomaniak + éventuel `ufw`),
 dépôt rendu **public** sur GitHub avant le clone. **Mises à jour** : relancer le
