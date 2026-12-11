@@ -94,8 +94,13 @@ if [ "${#ARGS_CERT[@]}" -eq 0 ]; then
   echo "!! Aucun domaine ne résout vers ce serveur → HTTPS non configuré."
 elif certbot certificates 2>/dev/null | grep -q "Certificate Name: $PRINCIPAL\$"; then
   # Certificat existant : l'étend aux nouveaux noms, sans email (non-interactif).
+  # En cas d'échec (nouveau nom non validé), on réinstalle le certificat
+  # existant tel quel : l'étape Nginx ci-dessus a retiré le HTTPS, il ne
+  # faut pas laisser le site sans.
   certbot --nginx --cert-name "$PRINCIPAL" "${ARGS_CERT[@]}" --expand --non-interactive --redirect \
-    || echo "!! Réinstallation certbot échouée."
+    || { echo "!! Extension du certificat échouée → réinstallation du certificat existant.";
+         certbot install --nginx --cert-name "$PRINCIPAL" --non-interactive --redirect \
+           || echo "!! Réinstallation certbot échouée : le site n'est plus en HTTPS."; }
 elif [ -n "$EMAIL" ]; then
   certbot --nginx --cert-name "$PRINCIPAL" "${ARGS_CERT[@]}" --non-interactive --agree-tos -m "$EMAIL" --redirect \
     || echo "!! certbot a échoué — vérifier le DNS et que le port 80 est ouvert."
